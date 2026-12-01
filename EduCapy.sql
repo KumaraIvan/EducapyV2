@@ -41,6 +41,8 @@ CREATE TABLE murid (
 CREATE TABLE guru (
     id_guru INT PRIMARY KEY,
     pendidikan TEXT,
+    status_verifikasi ENUM('Menunggu', 'Terverifikasi', 'Ditolak') NOT NULL DEFAULT 'Terverifikasi',
+    catatan_verifikasi TEXT NULL,
 
     Foreign Key (id_guru) REFERENCES user(id_user) ON DELETE CASCADE
 );
