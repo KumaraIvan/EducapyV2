@@ -10,7 +10,7 @@ router.use(isAdmin);
 
 // ----- CREATE GURU (ADMIN) -----
 router.post("/guru", async (req, res) => {
-  const { nama, email, password, alamat, pendidikan } = req.body;
+  const { nama, email, password, alamat, pendidikan, keahlian } = req.body;
 
   if (!nama || !email || !password || !alamat || !pendidikan) {
     return res.status(400).json({ message: "Lengkapi data yang diperlukan!" });
@@ -54,6 +54,14 @@ router.post("/guru", async (req, res) => {
       "INSERT INTO guru (id_guru, pendidikan, status_verifikasi) VALUES (?, ?, ?)";
     await connection.query(insertGuru, [newUserId, pendidikan, "Terverifikasi"]);
 
+    // insert ke table keahlian
+    if (keahlian && Array.isArray(keahlian) && keahlian.length > 0) {
+      const keahlianData = keahlian.map((id_mapel) => [newUserId, id_mapel]);
+      const insertKeahlian =
+        "INSERT INTO keahlian (id_guru, id_mapel) VALUES ?";
+      await connection.query(insertKeahlian, [keahlianData]);
+    }
+
     // commit jika transaction berhasil
     await connection.commit();
 
@@ -94,7 +102,8 @@ router.get("/guru-terdaftar", async (req, res) => {
         g.pendidikan,
         g.status_verifikasi,
         g.catatan_verifikasi,
-        GROUP_CONCAT(mp.nama SEPARATOR ', ') AS keahlian_mapel
+        GROUP_CONCAT(DISTINCT mp.nama SEPARATOR ', ') AS keahlian_mapel,
+        GROUP_CONCAT(DISTINCT k.id_mapel) AS keahlian_ids
       FROM user u
       JOIN guru g ON u.id_user = g.id_guru
       LEFT JOIN keahlian k ON g.id_guru = k.id_guru
@@ -166,7 +175,7 @@ router.patch("/guru/:id/verifikasi", async (req, res) => {
 // put method untuk memperbarui profil guru oleh admin
 router.put("/guru/:id", async (req, res) => {
   const { id } = req.params;
-  const { nama, email, alamat, pendidikan } = req.body;
+  const { nama, email, alamat, pendidikan, keahlian } = req.body;
 
   if (!nama || !email || !alamat || !pendidikan) {
     return res.status(400).json({ message: "Lengkapi data yang diperlukan!" });
@@ -208,6 +217,17 @@ router.put("/guru/:id", async (req, res) => {
       "UPDATE guru SET pendidikan = ? WHERE id_guru = ?",
       [pendidikan, id],
     );
+
+    if (Array.isArray(keahlian)) {
+      await connection.query("DELETE FROM keahlian WHERE id_guru = ?", [id]);
+      if (keahlian.length > 0) {
+        const keahlianData = keahlian.map((id_mapel) => [id, id_mapel]);
+        await connection.query(
+          "INSERT INTO keahlian (id_guru, id_mapel) VALUES ?",
+          [keahlianData],
+        );
+      }
+    }
 
     await connection.commit();
 
@@ -262,6 +282,55 @@ router.delete("/guru/:id", async (req, res) => {
   } catch (err) {
     await connection.rollback();
     console.error("Gagal menghapus guru:", err);
+    res.status(500).json({ message: "Terjadi kesalahan pada server" });
+  } finally {
+    connection.release();
+  }
+});
+
+// put method untuk menugaskan mata pelajaran ke guru
+router.put("/guru/:id/keahlian", async (req, res) => {
+  const { id } = req.params;
+  const { keahlian } = req.body;
+
+  if (!Array.isArray(keahlian)) {
+    return res.status(400).json({ message: "Daftar keahlian harus berupa array!" });
+  }
+
+  const connection = await db.getConnection();
+
+  try {
+    const [guruRows] = await connection.query(
+      "SELECT id_guru FROM guru WHERE id_guru = ?",
+      [id],
+    );
+
+    if (guruRows.length === 0) {
+      connection.release();
+      return res.status(404).json({ message: "Data guru tidak ditemukan!" });
+    }
+
+    await connection.beginTransaction();
+
+    await connection.query("DELETE FROM keahlian WHERE id_guru = ?", [id]);
+    if (keahlian.length > 0) {
+      const keahlianData = keahlian.map((id_mapel) => [id, id_mapel]);
+      await connection.query(
+        "INSERT INTO keahlian (id_guru, id_mapel) VALUES ?",
+        [keahlianData],
+      );
+    }
+
+    await connection.commit();
+
+    res.status(200).json({
+      status: "success",
+      message: "Penugasan mata pelajaran guru berhasil diperbarui",
+      data: { id_guru: Number(id), keahlian },
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error("Gagal memperbarui keahlian guru:", err);
     res.status(500).json({ message: "Terjadi kesalahan pada server" });
   } finally {
     connection.release();
