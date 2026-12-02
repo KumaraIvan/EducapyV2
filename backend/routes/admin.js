@@ -163,6 +163,111 @@ router.patch("/guru/:id/verifikasi", async (req, res) => {
   }
 });
 
+// put method untuk memperbarui profil guru oleh admin
+router.put("/guru/:id", async (req, res) => {
+  const { id } = req.params;
+  const { nama, email, alamat, pendidikan } = req.body;
+
+  if (!nama || !email || !alamat || !pendidikan) {
+    return res.status(400).json({ message: "Lengkapi data yang diperlukan!" });
+  }
+
+  const connection = await db.getConnection();
+
+  try {
+    const [guruRows] = await connection.query(
+      "SELECT id_user FROM user WHERE id_user = ? AND role = 'guru'",
+      [id],
+    );
+
+    if (guruRows.length === 0) {
+      connection.release();
+      return res.status(404).json({ message: "Data guru tidak ditemukan!" });
+    }
+
+    const [existingEmail] = await connection.query(
+      "SELECT id_user FROM user WHERE email = ? AND id_user != ?",
+      [email, id],
+    );
+
+    if (existingEmail.length > 0) {
+      connection.release();
+      return res
+        .status(409)
+        .json({ message: "Email sudah digunakan oleh akun lain!" });
+    }
+
+    await connection.beginTransaction();
+
+    await connection.query(
+      "UPDATE user SET nama = ?, email = ?, alamat = ? WHERE id_user = ?",
+      [nama, email, alamat, id],
+    );
+
+    await connection.query(
+      "UPDATE guru SET pendidikan = ? WHERE id_guru = ?",
+      [pendidikan, id],
+    );
+
+    await connection.commit();
+
+    const [updatedGuru] = await connection.query(
+      `SELECT u.id_user AS id, u.nama, u.email, u.alamat, g.pendidikan, g.status_verifikasi
+       FROM user u
+       JOIN guru g ON u.id_user = g.id_guru
+       WHERE u.id_user = ?`,
+      [id],
+    );
+
+    res.status(200).json({
+      message: "Data guru berhasil diperbarui",
+      data: updatedGuru[0],
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error("Gagal memperbarui guru:", err);
+    res.status(500).json({ message: "Terjadi kesalahan pada server" });
+  } finally {
+    connection.release();
+  }
+});
+
+// delete method untuk menghapus akun guru oleh admin
+router.delete("/guru/:id", async (req, res) => {
+  const { id } = req.params;
+  const connection = await db.getConnection();
+
+  try {
+    const [guruRows] = await connection.query(
+      "SELECT id_user FROM user WHERE id_user = ? AND role = 'guru'",
+      [id],
+    );
+
+    if (guruRows.length === 0) {
+      connection.release();
+      return res.status(404).json({ message: "Data guru tidak ditemukan!" });
+    }
+
+    await connection.beginTransaction();
+
+    // hapus jadwal kesediaan guru terlebih dulu karena fk tidak cascade
+    await connection.query("DELETE FROM jadwal_kesediaan WHERE id_guru = ?", [
+      id,
+    ]);
+    await connection.query("DELETE FROM user WHERE id_user = ?", [id]);
+
+    await connection.commit();
+
+    res.status(200).json({ message: "Data guru berhasil dihapus" });
+  } catch (err) {
+    await connection.rollback();
+    console.error("Gagal menghapus guru:", err);
+    res.status(500).json({ message: "Terjadi kesalahan pada server" });
+  } finally {
+    connection.release();
+  }
+});
+
 // get method untuk mata pelajaran yang diajar
 router.get("/mata-pelajaran", async (req, res) => {
   try {
