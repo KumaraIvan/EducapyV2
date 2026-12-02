@@ -1,9 +1,26 @@
 import { useState, useEffect } from "react";
-import { Plus, Loader2, ShieldCheck, CheckCircle2, XCircle } from "lucide-react";
+import {
+  Search,
+  Plus,
+  Edit,
+  Trash2,
+  Loader2,
+  ShieldCheck,
+  CheckCircle2,
+  XCircle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import {
   Dialog,
   DialogClose,
@@ -27,11 +44,14 @@ interface Guru {
 }
 
 export default function ManajemenGuru() {
+  const [searchQuery, setSearchQuery] = useState("");
   const [teachers, setTeachers] = useState<Guru[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isEditSubmitting, setIsEditSubmitting] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [selectedGuru, setSelectedGuru] = useState<Guru | null>(null);
+  const [editingGuru, setEditingGuru] = useState<Guru | null>(null);
   const [catatanVerifikasi, setCatatanVerifikasi] = useState("");
   const [error, setError] = useState("");
 
@@ -39,6 +59,13 @@ export default function ManajemenGuru() {
     nama: "",
     email: "",
     password: "",
+    alamat: "",
+    pendidikan: "",
+  });
+
+  const [editFormData, setEditFormData] = useState({
+    nama: "",
+    email: "",
     alamat: "",
     pendidikan: "",
   });
@@ -168,6 +195,93 @@ export default function ManajemenGuru() {
   const pendingTeachers = teachers.filter(
     (teacher) => teacher.status_verifikasi === "Menunggu",
   );
+
+  const filteredTeachers = teachers.filter(
+    (teacher) =>
+      teacher.nama?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      teacher.email?.toLowerCase().includes(searchQuery.toLowerCase()),
+  );
+
+  const openEditDialog = (teacher: Guru) => {
+    setEditingGuru(teacher);
+    setEditFormData({
+      nama: teacher.nama || "",
+      email: teacher.email || "",
+      alamat: teacher.alamat || "",
+      pendidikan: teacher.pendidikan || "",
+    });
+  };
+
+  const handleEditInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
+    setEditFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingGuru) return;
+    setIsEditSubmitting(true);
+
+    try {
+      const token = localStorage.getItem("token");
+      const response = await fetch(
+        `http://localhost:3000/api/admin/guru/${editingGuru.id}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(editFormData),
+        },
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || "Gagal memperbarui data guru");
+      }
+
+      alert("Data guru berhasil diperbarui!");
+      setEditingGuru(null);
+      fetchTeachers();
+    } catch (err: any) {
+      alert("Error: " + err.message);
+    } finally {
+      setIsEditSubmitting(false);
+    }
+  };
+
+  const handleDeleteGuru = async (teacher: Guru) => {
+    const yakin = window.confirm(
+      `Apakah Anda yakin ingin menghapus data guru ${teacher.nama}?`,
+    );
+    if (!yakin) return;
+
+    try {
+      const token = localStorage.getItem("token");
+      const response = await fetch(
+        `http://localhost:3000/api/admin/guru/${teacher.id}`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || "Gagal menghapus data guru");
+      }
+
+      alert("Data guru berhasil dihapus!");
+      fetchTeachers();
+    } catch (err: any) {
+      alert("Error: " + err.message);
+    }
+  };
 
   return (
     <div className="p-8 mx-auto space-y-6">
@@ -397,6 +511,189 @@ export default function ManajemenGuru() {
               Setujui
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Toolbar */}
+      <div className="flex items-center justify-between">
+        <div className="relative w-full max-w-sm">
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            type="search"
+            placeholder="Cari nama atau email guru"
+            className="pl-9 w-full"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {/* Table Section */}
+      <div className="border rounded-lg bg-white overflow-hidden shadow-sm">
+        <Table>
+          <TableHeader className="bg-slate-50">
+            <TableRow>
+              <TableHead className="w-[50px]">No</TableHead>
+              <TableHead>Nama Pengajar</TableHead>
+              <TableHead>Pendidikan Terakhir</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Aksi</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableRow>
+                <TableCell colSpan={5} className="h-32 text-center">
+                  <div className="flex flex-col items-center justify-center text-muted-foreground">
+                    <Loader2 className="h-6 w-6 animate-spin mb-2" />
+                    Memuat data guru...
+                  </div>
+                </TableCell>
+              </TableRow>
+            ) : filteredTeachers.length > 0 ? (
+              filteredTeachers.map((teacher, index) => (
+                <TableRow key={teacher.id}>
+                  <TableCell className="font-medium text-slate-500">
+                    {index + 1}
+                  </TableCell>
+                  <TableCell>
+                    <div className="font-semibold text-slate-900">
+                      {teacher.nama}
+                    </div>
+                    <div className="text-sm text-muted-foreground">
+                      {teacher.email}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="secondary" className="font-medium">
+                      {teacher.pendidikan || "Belum diatur"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant="outline"
+                      className={
+                        teacher.status_verifikasi === "Terverifikasi"
+                          ? "bg-green-50 text-green-700 border-green-200"
+                          : teacher.status_verifikasi === "Ditolak"
+                            ? "bg-red-50 text-red-700 border-red-200"
+                            : "bg-amber-50 text-amber-700 border-amber-200"
+                      }
+                    >
+                      {teacher.status_verifikasi || "Terverifikasi"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        title="Edit Data"
+                        className="cursor-pointer"
+                        onClick={() => openEditDialog(teacher)}
+                      >
+                        <Edit className="h-4 w-4 text-slate-600" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        title="Hapus Data"
+                        className="cursor-pointer"
+                        onClick={() => handleDeleteGuru(teacher)}
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            ) : (
+              <TableRow>
+                <TableCell
+                  colSpan={5}
+                  className="h-32 text-center text-muted-foreground"
+                >
+                  Tidak ada data guru yang ditemukan.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      {/* Modal Edit Data Guru */}
+      <Dialog
+        open={!!editingGuru}
+        onOpenChange={(open) => {
+          if (!open) setEditingGuru(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={handleEditSubmit}>
+            <DialogHeader>
+              <DialogTitle>Edit Data Guru</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <Field>
+                <Label htmlFor="edit-nama">Nama Lengkap</Label>
+                <Input
+                  id="edit-nama"
+                  name="nama"
+                  value={editFormData.nama}
+                  onChange={handleEditInputChange}
+                  required
+                />
+              </Field>
+              <Field>
+                <Label htmlFor="edit-email">Email</Label>
+                <Input
+                  id="edit-email"
+                  name="email"
+                  type="email"
+                  value={editFormData.email}
+                  onChange={handleEditInputChange}
+                  required
+                />
+              </Field>
+              <Field>
+                <Label htmlFor="edit-alamat">Alamat</Label>
+                <Input
+                  id="edit-alamat"
+                  name="alamat"
+                  value={editFormData.alamat}
+                  onChange={handleEditInputChange}
+                  required
+                />
+              </Field>
+              <Field>
+                <Label htmlFor="edit-pendidikan">Pendidikan</Label>
+                <Input
+                  id="edit-pendidikan"
+                  name="pendidikan"
+                  value={editFormData.pendidikan}
+                  onChange={handleEditInputChange}
+                  required
+                />
+              </Field>
+            </div>
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button variant="outline" type="button">
+                  Batalkan
+                </Button>
+              </DialogClose>
+              <Button type="submit" disabled={isEditSubmitting}>
+                {isEditSubmitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  "Simpan Perubahan"
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>
