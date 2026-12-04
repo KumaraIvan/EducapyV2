@@ -147,4 +147,119 @@ router.get("/cari-guru", async (req, res) => {
   }
 });
 
+// get method untuk jadwal booking berdasarkan id guru
+router.get("/jadwal/:id_guru", async (req, res) => {
+  const idGuru = req.params.id_guru;
+  try {
+    // jadwal utama berisikan jadwal kesediaan guru
+    const jadwalUtama = `SELECT j.id_jadwal,
+                          j.jam_mulai,
+                          j.jam_selesai,
+                          j.hari_mengajar,
+                          jk.tanggal_awal_bersedia,
+                          jk.tanggal_akhir_bersedia
+                          FROM jadwal j
+                          JOIN jadwal_kesediaan jk ON jk.id_kesediaan = j.id_kesediaan
+                          WHERE jk.id_guru = ?`;
+    // array untuk menyimpan data hasil eksekusi query jadwal kesediaan
+    const [tersedia] = await db.query(jadwalUtama, [idGuru]);
+    // mengambil jadwal yang telah dibooking oleh murid
+    const jadwalBook = `SELECT pi.id_jadwal,
+                        j.hari_mengajar,
+                        pi.tanggal_mulai,
+                        pi.tanggal_selesai,
+                        pi.jam_mulai_les,
+                        pi.jam_selesai_les
+                        FROM pendaftaran_item pi
+                        JOIN jadwal j ON j.id_jadwal=pi.id_jadwal
+                        JOIN jadwal_kesediaan jk ON j.id_kesediaan = jk.id_kesediaan
+                        WHERE jk.id_guru= ?
+                         AND pi.status!='Batal'
+                         AND pi.tanggal_selesai>=CURDATE()`;
+    // array untuk menyimpan hasil query jadwal book guru
+    const [terbooking] = await db.query(jadwalBook, [idGuru]);
+    res.status(200).json({ tersedia, terbooking });
+  } catch (err) {
+    console.error("gagal mengambil jadwal:", err);
+    return res.status(500).json({ error: "gagal mengambil data jadwal" });
+  }
+});
+
+// post method untuk menyimpan hasil pendaftaran kelas/les murid
+router.post("/booking", verifyToken, isMurid, async (req, res) => {
+  const id_murid = req.user.id_user;
+  const { jadwal_list, nama_mapel, tanggal_mulai, tanggal_selesai } = req.body;
+
+  if (
+    !jadwal_list ||
+    !Array.isArray(jadwal_list) ||
+    jadwal_list.length === 0 ||
+    !nama_mapel ||
+    !tanggal_mulai ||
+    !tanggal_selesai
+  ) {
+    return res
+      .status(400)
+      .json({ message: "Lengkapi semua data pendaftaran!" });
+  }
+
+  if (new Date(tanggal_mulai) > new Date(tanggal_selesai)) {
+    return res
+      .status(400)
+      .json({ message: "Tanggal mulai tidak boleh lebih dari tanggal selesai!" });
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const [mapelResult] = await connection.query(
+      `SELECT mp.id_mapel
+       FROM mata_pelajaran mp
+       LEFT JOIN jadwal_kesediaan jk ON jk.id_mapel = mp.id_mapel
+       LEFT JOIN jadwal j ON j.id_kesediaan = jk.id_kesediaan AND j.id_jadwal = ?
+       LEFT JOIN murid m ON m.id_murid = ? AND m.id_pendidikan = mp.id_pendidikan
+       WHERE mp.nama = ?
+       ORDER BY (j.id_jadwal IS NOT NULL) DESC, (m.id_murid IS NOT NULL) DESC
+       LIMIT 1`,
+      [jadwal_list[0].id_jadwal, id_murid, nama_mapel],
+    );
+    if (mapelResult.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ message: "Mata pelajaran tidak ditemukan." });
+    }
+    const id_mapel = mapelResult[0].id_mapel;
+
+    const [daftarResult] = await connection.query(
+      "INSERT INTO pendaftaran (id_murid) VALUES (?)",
+      [id_murid],
+    );
+    const id_daftar = daftarResult.insertId;
+    for (const slot of jadwal_list) {
+      await connection.query(
+        `INSERT INTO pendaftaran_item (id_daftar, id_jadwal, id_mapel, tanggal_mulai, tanggal_selesai, jam_mulai_les, jam_selesai_les, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'Mendatang')`,
+        [
+          id_daftar,
+          slot.id_jadwal,
+          id_mapel,
+          tanggal_mulai,
+          tanggal_selesai,
+          slot.jamMulaiSpesifik,
+          slot.jamAkhirSpesifik,
+        ],
+      );
+    }
+
+    await connection.commit();
+    res.status(201).json({ message: "Berhasil menyimpan ke daftar booking!" });
+  } catch (error) {
+    await connection.rollback();
+    console.error("Error Booking:", error);
+    res.status(500).json({ message: error.message });
+  } finally {
+    connection.release();
+  }
+});
+
 module.exports = router;
