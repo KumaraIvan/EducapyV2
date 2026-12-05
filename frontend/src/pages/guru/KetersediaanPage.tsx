@@ -138,6 +138,17 @@ export default function KetersediaanPage() {
         setError("Minimal 1 hari dengan slot jam yang valid!");
         return;
       }
+      for (const day of activeDays) {
+        const invalidSlot = day.slots.find(
+          (slot) => !slot.start || !slot.end || slot.end <= slot.start,
+        );
+        if (invalidSlot) {
+          setError(
+            `Jam selesai harus lebih besar dari jam mulai pada hari ${day.name}!`,
+          );
+          return;
+        }
+      }
       setStep(3);
     }
   };
