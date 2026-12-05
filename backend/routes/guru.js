@@ -299,4 +299,135 @@ router.patch("/sesi/:id/status", async (req, res) => {
   }
 });
 
+// post method untuk mengatur jadwal kesediaan mengajar guru
+router.post("/kesediaan", async (req, res) => {
+  // extract payload dari frontend
+  const { tanggal_awal, tanggal_akhir, jadwal_harian } = req.body;
+  // ambil id guru dari token
+  const id_guru = req.user.id_user;
+
+  if (
+    !tanggal_awal ||
+    !tanggal_akhir ||
+    !jadwal_harian ||
+    !Array.isArray(jadwal_harian) ||
+    jadwal_harian.length === 0
+  ) {
+    return res.status(400).json({ message: "Lengkapi data yang diperlukan!" });
+  }
+
+  if (new Date(tanggal_awal) > new Date(tanggal_akhir)) {
+    return res
+      .status(400)
+      .json({ message: "Tanggal selesai tidak boleh lebih awal dari tanggal mulai!" });
+  }
+
+  // validasi slot jam tiap hari
+  let totalSlots = 0;
+  for (const hariItem of jadwal_harian) {
+    if (hariItem.slots && Array.isArray(hariItem.slots)) {
+      for (const slot of hariItem.slots) {
+        if (!slot.jam_mulai || !slot.jam_selesai || slot.jam_selesai <= slot.jam_mulai) {
+          return res.status(400).json({
+            message: `Jam selesai harus lebih besar dari jam mulai pada hari ${hariItem.hari}!`,
+          });
+        }
+        totalSlots++;
+      }
+    }
+  }
+
+  if (totalSlots === 0) {
+    return res.status(400).json({ message: "Minimal 1 slot jam mengajar harus diisi!" });
+  }
+
+  const connection = await db.getConnection();
+
+  try {
+    await connection.beginTransaction();
+
+    // pastikan guru sudah terverifikasi sebelum mempublikasikan jadwal
+    const [guruRows] = await connection.query(
+      "SELECT status_verifikasi FROM guru WHERE id_guru = ?",
+      [id_guru],
+    );
+    if (guruRows.length === 0 || guruRows[0].status_verifikasi !== "Terverifikasi") {
+      await connection.rollback();
+      return res.status(403).json({
+        message: "Akun Anda belum terverifikasi oleh admin untuk mengatur jadwal.",
+      });
+    }
+
+    // Ambil keahlian guru (id_mapel)
+    const [keahlianRows] = await connection.query(
+      "SELECT id_mapel FROM keahlian WHERE id_guru = ?",
+      [id_guru],
+    );
+
+    if (keahlianRows.length === 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        message:
+          "Anda belum mendaftarkan keahlian mengajar! Silahkan hubungi admin.",
+      });
+    }
+
+    const mapelIds = keahlianRows.map((row) => row.id_mapel);
+
+    // Loop untuk setiap keahlian yang dimiliki guru
+    for (const id_mapel of mapelIds) {
+      // insert ke table jadwal_kesediaan
+      const insertKesediaan = `
+            INSERT INTO jadwal_kesediaan (id_guru, id_mapel, tanggal_awal_bersedia, tanggal_akhir_bersedia)
+            VALUES (?, ?, ?, ?)
+        `;
+      // eksekusi query insert kesediaan mengajar dengan parameter
+      const [kesediaanResult] = await connection.query(insertKesediaan, [
+        id_guru,
+        id_mapel,
+        tanggal_awal,
+        tanggal_akhir,
+      ]);
+      const id_kesediaan = kesediaanResult.insertId;
+
+      // buat array jadwalData untuk handle multiple slots dalam 1 hari
+      const jadwalData = [];
+      for (const hariItem of jadwal_harian) {
+        const { hari, slots } = hariItem;
+
+        if (slots && Array.isArray(slots)) {
+          for (const slot of slots) {
+            // push tiap data ke array
+            jadwalData.push([
+              id_kesediaan,
+              hari,
+              slot.jam_mulai,
+              slot.jam_selesai,
+            ]);
+          }
+        }
+      }
+
+      // query insert ke table jadwal untuk jadwal kesediaan guru
+      if (jadwalData.length > 0) {
+        const insertJadwal = `INSERT INTO jadwal (id_kesediaan, hari_mengajar, jam_mulai, jam_selesai) VALUES ?`;
+        await connection.query(insertJadwal, [jadwalData]);
+      }
+    }
+
+    await connection.commit();
+
+    res.status(201).json({
+      status: "success",
+      message: "Jadwal berhasil disimpan untuk semua keahlian Anda",
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error(err);
+    res.status(500).json({ message: "Terjadi kesalahan pada server" });
+  } finally {
+    connection.release();
+  }
+});
+
 module.exports = router;
