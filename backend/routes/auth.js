@@ -209,6 +209,20 @@ router.post("/login", async (req, res) => {
       }
     }
 
+    let muridInfo = null;
+    if (user.role === "murid") {
+      const [muridRows] = await db.query(
+        `SELECT m.id_pendidikan, tp.jenjang, tp.tingkat
+         FROM murid m
+         LEFT JOIN tingkat_pendidikan tp ON m.id_pendidikan = tp.id_pendidikan
+         WHERE m.id_murid = ?`,
+        [user.id_user],
+      );
+      if (muridRows.length > 0) {
+        muridInfo = muridRows[0];
+      }
+    }
+
     const tokenPayload = {
       id_user: user.id_user,
       role: user.role,
@@ -231,6 +245,7 @@ router.post("/login", async (req, res) => {
           status_verifikasi: statusVerifikasi,
           catatan_verifikasi: catatanVerifikasi,
         }),
+        ...(muridInfo && muridInfo),
       },
     });
   } catch (err) {

@@ -71,4 +71,15 @@ const isVerifiedGuru = async (req, res, next) => {
   }
 };
 
-module.exports = { verifyToken, isAdmin, isVerifiedGuru };
+const isMurid = (req, res, next) => {
+  if (req.user && req.user.role === "murid") {
+    next();
+  } else {
+    return res.status(403).json({
+      status: "error",
+      message: "Akses ditolak! Fitur ini hanya untuk Murid.",
+    });
+  }
+};
+
+module.exports = { verifyToken, isAdmin, isVerifiedGuru, isMurid };
