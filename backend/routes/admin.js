@@ -89,6 +89,133 @@ router.post("/guru", async (req, res) => {
   }
 });
 
+router.get("/murid-terdaftar", async (req, res) => {
+  try {
+    // query untuk mendapatkan data semua akun murid yang terdaftar
+    const query = `
+        SELECT 
+          u.id_user AS id,
+          u.nama,
+          u.email,
+          u.alamat,
+          m.id_pendidikan,
+          tp.tingkat,
+          tp.jenjang,
+          COUNT(pi.id_pendItem) AS jumlah_kelas
+        FROM user u
+        JOIN murid m ON u.id_user = m.id_murid
+        LEFT JOIN tingkat_pendidikan tp ON m.id_pendidikan = tp.id_pendidikan
+        LEFT JOIN pendaftaran p ON m.id_murid = p.id_murid
+        LEFT JOIN pendaftaran_item pi ON p.id_daftar = pi.id_daftar
+        WHERE u.role = 'murid'
+        GROUP BY u.id_user, u.nama, u.email, u.alamat, m.id_pendidikan, tp.tingkat, tp.jenjang
+      `;
+    const [results] = await db.query(query);
+
+    res.status(200).json(results);
+  } catch (error) {
+    console.error("Gagal mengambil data murid:", error);
+    res.status(500).json({ error: "Gagal mengambil data murid dari server" });
+  }
+});
+
+// put method untuk memperbarui profil murid oleh admin
+router.put("/murid/:id", async (req, res) => {
+  const { id } = req.params;
+  const { nama, email, alamat, id_pendidikan } = req.body;
+
+  if (!nama || !email || !alamat || !id_pendidikan) {
+    return res.status(400).json({ message: "Lengkapi data yang diperlukan!" });
+  }
+
+  const connection = await db.getConnection();
+
+  try {
+    const [muridRows] = await connection.query(
+      "SELECT id_user FROM user WHERE id_user = ? AND role = 'murid'",
+      [id],
+    );
+
+    if (muridRows.length === 0) {
+      return res.status(404).json({ message: "Data murid tidak ditemukan!" });
+    }
+
+    const [existingEmail] = await connection.query(
+      "SELECT id_user FROM user WHERE email = ? AND id_user != ?",
+      [email, id],
+    );
+
+    if (existingEmail.length > 0) {
+      return res
+        .status(409)
+        .json({ message: "Email sudah digunakan oleh akun lain!" });
+    }
+
+    await connection.beginTransaction();
+
+    await connection.query(
+      "UPDATE user SET nama = ?, email = ?, alamat = ? WHERE id_user = ?",
+      [nama, email, alamat, id],
+    );
+
+    await connection.query(
+      "UPDATE murid SET id_pendidikan = ? WHERE id_murid = ?",
+      [id_pendidikan, id],
+    );
+
+    await connection.commit();
+
+    const [updatedMurid] = await connection.query(
+      `SELECT u.id_user AS id, u.nama, u.email, u.alamat, m.id_pendidikan, tp.jenjang, tp.tingkat
+       FROM user u
+       JOIN murid m ON u.id_user = m.id_murid
+       LEFT JOIN tingkat_pendidikan tp ON m.id_pendidikan = tp.id_pendidikan
+       WHERE u.id_user = ?`,
+      [id],
+    );
+
+    res.status(200).json({
+      message: "Data murid berhasil diperbarui",
+      data: updatedMurid[0],
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error("Gagal memperbarui murid:", err);
+    res.status(500).json({ message: "Terjadi kesalahan pada server" });
+  } finally {
+    connection.release();
+  }
+});
+
+// delete method untuk menghapus akun murid oleh admin
+router.delete("/murid/:id", async (req, res) => {
+  const { id } = req.params;
+  const connection = await db.getConnection();
+
+  try {
+    const [muridRows] = await connection.query(
+      "SELECT id_user FROM user WHERE id_user = ? AND role = 'murid'",
+      [id],
+    );
+
+    if (muridRows.length === 0) {
+      return res.status(404).json({ message: "Data murid tidak ditemukan!" });
+    }
+
+    await connection.beginTransaction();
+    await connection.query("DELETE FROM user WHERE id_user = ?", [id]);
+    await connection.commit();
+
+    res.status(200).json({ message: "Data murid berhasil dihapus" });
+  } catch (err) {
+    await connection.rollback();
+    console.error("Gagal menghapus murid:", err);
+    res.status(500).json({ message: "Terjadi kesalahan pada server" });
+  } finally {
+    connection.release();
+  }
+});
+
 // get method untuk mendapat guru terdaftar
 router.get("/guru-terdaftar", async (req, res) => {
   try {
