@@ -12,6 +12,7 @@ import Sidebar from "@/components/sidebar";
 import MainPage from "@/pages/MainPages";
 import Jadwal from "@/pages/Jadwal";
 import Register from "@/pages/Register";
+import RegisterGuru from "@/pages/RegisterGuru";
 import Kelas from "./pages/Kelas";
 import RiwayatKelas from "./pages/RiwayatKelas";
 import DashboardPage from "./pages/guru/DashboardPage";
@@ -114,6 +115,7 @@ function App() {
         {/* public route */}
         <Route element={<GuestRoute />}>
           <Route path="/register" element={<Register />} />
+          <Route path="/register-guru" element={<RegisterGuru />} />
           <Route path="/login" element={<Login />} />
           <Route path="/admin/login" element={<AdminLogin />} />
         </Route>
