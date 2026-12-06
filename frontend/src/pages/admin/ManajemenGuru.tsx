@@ -8,11 +8,15 @@ import {
   ShieldCheck,
   CheckCircle2,
   XCircle,
+  BookOpen,
+  Check,
+  ChevronsUpDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import {
   Table,
   TableBody,
@@ -32,6 +36,19 @@ import {
 } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 
 interface Guru {
   id: number;
@@ -41,6 +58,8 @@ interface Guru {
   pendidikan: string;
   status_verifikasi?: "Menunggu" | "Terverifikasi" | "Ditolak";
   catatan_verifikasi?: string | null;
+  keahlian_mapel?: string | null;
+  keahlian_ids?: string | null;
 }
 
 export default function ManajemenGuru() {
@@ -69,6 +88,22 @@ export default function ManajemenGuru() {
     alamat: "",
     pendidikan: "",
   });
+
+  const [dataKeahlian, setDataKeahlian] = useState<any[]>([]);
+  const [selectedKeahlian, setSelectedKeahlian] = useState<number[]>([]);
+  const [editKeahlian, setEditKeahlian] = useState<number[]>([]);
+
+  const toggleKeahlian = (id: number) => {
+    setSelectedKeahlian((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id],
+    );
+  };
+
+  const toggleEditKeahlian = (id: number) => {
+    setEditKeahlian((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id],
+    );
+  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -111,6 +146,33 @@ export default function ManajemenGuru() {
     fetchTeachers();
   }, []);
 
+  useEffect(() => {
+    const fetchKeahlian = async () => {
+      try {
+        const token = localStorage.getItem("token");
+        const response = await fetch(
+          "http://localhost:3000/api/admin/mata-pelajaran",
+          {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          },
+        );
+
+        if (!response.ok) {
+          throw new Error("Gagal mengambil data keahlian.");
+        }
+
+        const result = await response.json();
+        setDataKeahlian(result.data);
+      } catch (err) {
+        console.log("Error fetching data keahlian: ", err);
+      }
+    };
+    fetchKeahlian();
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -120,6 +182,7 @@ export default function ManajemenGuru() {
       const token = localStorage.getItem("token");
       const payload = {
         ...formData,
+        keahlian: selectedKeahlian,
       };
 
       const response = await fetch("http://localhost:3000/api/admin/guru", {
@@ -145,6 +208,7 @@ export default function ManajemenGuru() {
         alamat: "",
         pendidikan: "",
       });
+      setSelectedKeahlian([]);
       fetchTeachers();
     } catch (err: any) {
       setError(err.message);
@@ -210,6 +274,13 @@ export default function ManajemenGuru() {
       alamat: teacher.alamat || "",
       pendidikan: teacher.pendidikan || "",
     });
+    const parsedIds = teacher.keahlian_ids
+      ? teacher.keahlian_ids
+          .split(",")
+          .map((id) => Number(id.trim()))
+          .filter((id) => !Number.isNaN(id))
+      : [];
+    setEditKeahlian(parsedIds);
   };
 
   const handleEditInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -232,7 +303,10 @@ export default function ManajemenGuru() {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify(editFormData),
+          body: JSON.stringify({
+            ...editFormData,
+            keahlian: editKeahlian,
+          }),
         },
       );
 
@@ -360,6 +434,64 @@ export default function ManajemenGuru() {
                     onChange={handleInputChange}
                     required
                   />
+                </Field>
+                <Field>
+                  <Label htmlFor="keahlian">Keahlian (Bisa pilih banyak)</Label>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        role="combobox"
+                        className="w-full justify-between h-auto min-h-10 px-3 py-2 text-left font-normal"
+                      >
+                        <div className="flex flex-wrap gap-1">
+                          {selectedKeahlian.length > 0 ? (
+                            selectedKeahlian.map((id) => (
+                              <Badge
+                                key={id}
+                                variant="secondary"
+                                className="font-normal"
+                              >
+                                {dataKeahlian.find((k) => k.id === id)?.nama}
+                              </Badge>
+                            ))
+                          ) : (
+                            <span className="text-muted-foreground">
+                              Pilih keahlian...
+                            </span>
+                          )}
+                        </div>
+                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-full p-0" align="start">
+                      <Command>
+                        <CommandInput placeholder="Cari mata pelajaran..." />
+                        <CommandEmpty>Mapel tidak ditemukan.</CommandEmpty>
+                        <CommandList>
+                          <CommandGroup>
+                            {dataKeahlian.map((item) => (
+                              <CommandItem
+                                key={item.id}
+                                onSelect={() => toggleKeahlian(item.id)}
+                              >
+                                <Check
+                                  className={cn(
+                                    "mr-2 h-4 w-4",
+                                    selectedKeahlian.includes(item.id)
+                                      ? "opacity-100"
+                                      : "opacity-0",
+                                  )}
+                                />
+                                {item.nama} ({item.jenjang})
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
                 </Field>
               </div>
               {error && (
@@ -536,6 +668,7 @@ export default function ManajemenGuru() {
               <TableHead className="w-[50px]">No</TableHead>
               <TableHead>Nama Pengajar</TableHead>
               <TableHead>Pendidikan Terakhir</TableHead>
+              <TableHead>Keahlian Mengajar (Mapel)</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Aksi</TableHead>
             </TableRow>
@@ -543,7 +676,7 @@ export default function ManajemenGuru() {
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={5} className="h-32 text-center">
+                <TableCell colSpan={6} className="h-32 text-center">
                   <div className="flex flex-col items-center justify-center text-muted-foreground">
                     <Loader2 className="h-6 w-6 animate-spin mb-2" />
                     Memuat data guru...
@@ -568,6 +701,26 @@ export default function ManajemenGuru() {
                     <Badge variant="secondary" className="font-medium">
                       {teacher.pendidikan || "Belum diatur"}
                     </Badge>
+                  </TableCell>
+                  <TableCell>
+                    {teacher.keahlian_mapel ? (
+                      <div className="flex flex-wrap gap-1">
+                        {teacher.keahlian_mapel.split(", ").map((mapel, i) => (
+                          <Badge
+                            key={i}
+                            variant="outline"
+                            className="bg-blue-50 text-blue-700 border-blue-200"
+                          >
+                            <BookOpen className="w-3 h-3 mr-1" />
+                            {mapel}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-slate-400 italic text-sm">
+                        Belum ada mapel
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Badge
@@ -610,7 +763,7 @@ export default function ManajemenGuru() {
             ) : (
               <TableRow>
                 <TableCell
-                  colSpan={5}
+                  colSpan={6}
                   className="h-32 text-center text-muted-foreground"
                 >
                   Tidak ada data guru yang ditemukan.
@@ -674,6 +827,65 @@ export default function ManajemenGuru() {
                   onChange={handleEditInputChange}
                   required
                 />
+              </Field>
+              <Field>
+                <Label htmlFor="edit-keahlian">Keahlian Mengajar</Label>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      role="combobox"
+                      className="w-full justify-between h-auto min-h-10 px-3 py-2 text-left font-normal"
+                    >
+                      <div className="flex flex-wrap gap-1">
+                        {editKeahlian.length > 0 ? (
+                          editKeahlian.map((id) => (
+                            <Badge
+                              key={id}
+                              variant="secondary"
+                              className="font-normal"
+                            >
+                              {dataKeahlian.find((k) => k.id === id)?.nama ||
+                                `Mapel #${id}`}
+                            </Badge>
+                          ))
+                        ) : (
+                          <span className="text-muted-foreground">
+                            Pilih keahlian...
+                          </span>
+                        )}
+                      </div>
+                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-full p-0" align="start">
+                    <Command>
+                      <CommandInput placeholder="Cari mata pelajaran..." />
+                      <CommandEmpty>Mapel tidak ditemukan.</CommandEmpty>
+                      <CommandList>
+                        <CommandGroup>
+                          {dataKeahlian.map((item) => (
+                            <CommandItem
+                              key={item.id}
+                              onSelect={() => toggleEditKeahlian(item.id)}
+                            >
+                              <Check
+                                className={cn(
+                                  "mr-2 h-4 w-4",
+                                  editKeahlian.includes(item.id)
+                                    ? "opacity-100"
+                                    : "opacity-0",
+                                )}
+                              />
+                              {item.nama} ({item.jenjang})
+                            </CommandItem>
+                          ))}
+                        </CommandGroup>
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
               </Field>
             </div>
             <DialogFooter>
