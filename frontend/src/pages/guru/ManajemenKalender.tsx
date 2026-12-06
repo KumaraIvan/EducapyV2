@@ -1,9 +1,10 @@
 import { Calendar, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useEffect, useState, useCallback, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 
 // tinggi per blok jam untuk mempermudah perhitungan
 const HOUR_HEIGHT = 160;
-const START_HOUR = 8;
+const START_HOUR = 6;
 
 const hours = [
   "06:00",
@@ -19,6 +20,8 @@ const hours = [
   "16:00",
   "17:00",
   "18:00",
+  "19:00",
+  "20:00",
 ];
 
 const dayNames = [
@@ -31,7 +34,15 @@ const dayNames = [
   "Sabtu",
 ];
 
+const formatDate = (date: Date) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
 export default function ManajemenKalender() {
+  const navigate = useNavigate();
   const [currentDate, setCurrentDate] = useState(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -75,13 +86,6 @@ export default function ManajemenKalender() {
 
       const endDate = new Date(currentDate);
       endDate.setDate(currentDate.getDate() + 6);
-
-      const formatDate = (date: Date) => {
-        const y = date.getFullYear();
-        const m = String(date.getMonth() + 1).padStart(2, "0");
-        const d = String(date.getDate()).padStart(2, "0");
-        return `${y}-${m}-${d}`;
-      };
 
       const startDateStr = formatDate(currentDate);
       const endDateStr = formatDate(endDate);
@@ -171,7 +175,7 @@ export default function ManajemenKalender() {
 
               <input
                 type="date"
-                value={currentDate.toISOString().split("T")[0]}
+                value={formatDate(currentDate)}
                 onChange={(e) => {
                   const d = new Date(e.target.value);
                   if (!isNaN(d.getTime())) {
@@ -200,6 +204,12 @@ export default function ManajemenKalender() {
           </div>
         </div>
       </div>
+
+      {error && (
+        <div className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 font-bold text-sm">
+          {error}
+        </div>
+      )}
 
       {/* Kalender */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col">
@@ -344,7 +354,8 @@ export default function ManajemenKalender() {
                       </p>
 
                       <button
-                        className={`mt-auto w-full py-1.5 border border-dashed rounded-md text-[10px] font-bold transition-colors ${
+                        onClick={() => navigate("/guru/daftar-booking")}
+                        className={`mt-auto w-full py-1.5 border border-dashed rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
                           isPassed
                             ? "border-green-300 text-green-600 hover:bg-green-100"
                             : "border-slate-300 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
