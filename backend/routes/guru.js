@@ -501,4 +501,46 @@ router.get("/kalender", async (req, res) => {
   }
 });
 
+// get method untuk mendapatkan murid aktif berdasarkan kelas dari guru yang diikuti
+router.get("/murid-aktif", async (req, res) => {
+  const id_guru = req.user.id_user;
+
+  try {
+    // query untuk mendapatkan murid yang mendaftar ke guru tersebut
+    const getMuridAktif = `
+            SELECT
+                u.id_user AS id_murid,
+                u.nama AS nama_murid,
+                tp.jenjang,
+                tp.tingkat,
+                mp.nama AS nama_mapel,
+                COUNT(pi.id_penditem) AS total_sesi,
+                SUM(CASE WHEN pi.status = 'Selesai' THEN 1 ELSE 0 END) AS sesi_selesai,
+                MAX(pi.tanggal_selesai) AS aktif_hingga
+            FROM pendaftaran_item pi
+            JOIN pendaftaran p ON pi.id_daftar = p.id_daftar
+            JOIN user u ON p.id_murid = u.id_user
+            JOIN murid m ON u.id_user = m.id_murid
+            LEFT JOIN tingkat_pendidikan tp ON m.id_pendidikan = tp.id_pendidikan
+            JOIN mata_pelajaran mp ON pi.id_mapel = mp.id_mapel
+            JOIN jadwal j ON pi.id_jadwal = j.id_jadwal
+            JOIN jadwal_kesediaan jk ON j.id_kesediaan = jk.id_kesediaan
+            WHERE jk.id_guru = ?
+              AND pi.status != 'Batal'
+            GROUP BY u.id_user, u.nama, tp.jenjang, tp.tingkat, mp.id_mapel, mp.nama
+            ORDER BY aktif_hingga DESC
+        `;
+
+    const [muridAktif] = await db.query(getMuridAktif, [id_guru]);
+
+    res.status(200).json({
+      status: "success",
+      data: muridAktif,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Terjadi kesalahan pada server" });
+  }
+});
+
 module.exports = router;
