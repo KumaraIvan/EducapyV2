@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Timer,
@@ -6,6 +6,7 @@ import {
   CirclePlus,
   Users,
   CheckCircle2,
+  XCircle,
   BellRing,
   AlertTriangle,
 } from "lucide-react";
@@ -17,42 +18,78 @@ export default function MainPages() {
   const [error, setError] = useState("");
   const namaGuru = getNameFromToken() || "Guru";
 
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      try {
-        const token = localStorage.getItem("token");
+  const fetchDashboardData = useCallback(async () => {
+    try {
+      const token = localStorage.getItem("token");
 
-        const response = await fetch(
-          "http://localhost:3000/api/guru/dashboard",
-          {
-            method: "GET",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
+      const response = await fetch(
+        "http://localhost:3000/api/guru/dashboard",
+        {
+          method: "GET",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
-        );
+        },
+      );
 
-        const result = await response.json();
+      const result = await response.json();
 
-        if (!response.ok) {
-          throw new Error(result.message || "Gagal mengambil data");
-        }
-
-        setDashboardData(result.data);
-      } catch (err) {
-        if (err instanceof Error) {
-          setError(err.message);
-        } else {
-          setError(String(err));
-        }
-      } finally {
-        setIsLoading(false);
+      if (!response.ok) {
+        throw new Error(result.message || "Gagal mengambil data");
       }
-    };
 
-    fetchDashboardData();
+      setDashboardData(result.data);
+    } catch (err) {
+      if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError(String(err));
+      }
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  // handler untuk memperbarui status sesi langsung dari dashboard
+  const handleUpdateStatus = async (id: number, newStatus: string) => {
+    const confirmMsg =
+      newStatus === "Selesai"
+        ? "Tandai sesi ini sebagai selesai?"
+        : "Apakah Anda yakin ingin membatalkan sesi ini?";
+
+    if (!window.confirm(confirmMsg)) {
+      return;
+    }
+
+    try {
+      const token = localStorage.getItem("token");
+      const response = await fetch(
+        `http://localhost:3000/api/guru/sesi/${id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ status: newStatus }),
+        },
+      );
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || "Gagal memperbarui status");
+      }
+
+      fetchDashboardData();
+    } catch (err: any) {
+      alert("Gagal memperbarui status: " + err.message);
+    }
+  };
 
   // menggubah format sql YYYYMMDDTHH:MM:SS jadi DD MM YYYY
   const formatTanggal = (dateString: any) => {
@@ -286,14 +323,30 @@ export default function MainPages() {
                         <CheckCircle2 className="w-5 h-5" />
                         <span>Selesai</span>
                       </div>
-                    ) : jadwal.status === "Mendatang" ? (
-                      <button className="border border-slate-300 text-slate-600 bg-white rounded-lg capitalize px-5 py-2 font-semibold text-sm cursor-pointer hover:bg-slate-50 transition-colors">
-                        Belum Waktunya
-                      </button>
+                    ) : jadwal.status === "Batal" ? (
+                      <div className="flex items-center gap-1.5 text-red-500 font-semibold text-sm pr-2">
+                        <XCircle className="w-5 h-5" />
+                        <span>Dibatalkan</span>
+                      </div>
                     ) : (
-                      <button className="bg-[#406749] text-white rounded-lg capitalize px-5 py-2 font-semibold text-sm cursor-pointer hover:bg-[#2d4a34] transition-colors">
-                        Mulai Kelas
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() =>
+                            handleUpdateStatus(jadwal.id_penditem, "Selesai")
+                          }
+                          className="bg-[#406749] text-white rounded-lg capitalize px-4 py-2 font-semibold text-sm cursor-pointer hover:bg-[#2d4a34] transition-colors"
+                        >
+                          Selesai
+                        </button>
+                        <button
+                          onClick={() =>
+                            handleUpdateStatus(jadwal.id_penditem, "Batal")
+                          }
+                          className="border border-red-200 text-red-600 bg-red-50 rounded-lg capitalize px-4 py-2 font-semibold text-sm cursor-pointer hover:bg-red-100 transition-colors"
+                        >
+                          Batal
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))
