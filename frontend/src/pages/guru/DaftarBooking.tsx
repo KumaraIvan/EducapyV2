@@ -12,7 +12,9 @@ import {
 export default function DaftarBooking() {
   const [activeTab, setActiveTab] = useState<"sesi" | "murid">("sesi");
   const [bookings, setBookings] = useState<any[]>([]);
+  const [muridAktif, setMuridAktif] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isMuridLoading, setIsMuridLoading] = useState(false);
   const [error, setError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("Semua");
@@ -49,9 +51,40 @@ export default function DaftarBooking() {
     }
   }, [searchQuery, currentPage]);
 
+  // Fungsi untuk mengambil daftar murid aktif guru
+  const fetchMuridAktif = useCallback(async () => {
+    setIsMuridLoading(true);
+    try {
+      const token = localStorage.getItem("token");
+      const response = await fetch(
+        "http://localhost:3000/api/guru/murid-aktif",
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || "Gagal mengambil data murid aktif");
+      }
+
+      setMuridAktif(result.data || []);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setIsMuridLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchBookings();
   }, [fetchBookings]);
+
+  useEffect(() => {
+    if (activeTab === "murid") {
+      fetchMuridAktif();
+    }
+  }, [activeTab, fetchMuridAktif]);
 
   // Handler untuk mengubah status booking (Selesai/Batal)
   const handleUpdateStatus = async (id: number, newStatus: string) => {
@@ -339,8 +372,86 @@ export default function DaftarBooking() {
           </div>
         </>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-lg p-12 text-center text-slate-400 font-semibold">
-          Memuat ringkasan murid aktif...
+        <div className="bg-white border border-slate-200 rounded-lg shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-max">
+              <thead className="bg-slate-50/50 border-b border-slate-100">
+                <tr>
+                  <th className="px-8 py-5 text-xs font-black text-slate-400 uppercase tracking-[2px] whitespace-nowrap">
+                    Murid &amp; Jenjang
+                  </th>
+                  <th className="px-8 py-5 text-xs font-black text-slate-400 uppercase tracking-[2px] whitespace-nowrap">
+                    Mata Pelajaran
+                  </th>
+                  <th className="px-8 py-5 text-xs font-black text-slate-400 uppercase tracking-[2px] whitespace-nowrap">
+                    Progres Sesi
+                  </th>
+                  <th className="px-8 py-5 text-xs font-black text-slate-400 uppercase tracking-[2px] whitespace-nowrap">
+                    Aktif Hingga
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {isMuridLoading ? (
+                  <tr>
+                    <td colSpan={4} className="px-8 py-20 text-center">
+                      <div className="flex flex-col items-center gap-4">
+                        <Loader2 className="h-10 w-10 animate-spin text-[#406749]" />
+                        <span className="text-slate-400 font-bold tracking-wide">
+                          Memuat daftar murid aktif...
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : muridAktif.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={4}
+                      className="px-8 py-20 text-center text-slate-400 font-bold text-lg"
+                    >
+                      Belum ada murid aktif yang terdaftar.
+                    </td>
+                  </tr>
+                ) : (
+                  muridAktif.map((murid, idx) => (
+                    <tr
+                      key={`${murid.id_murid}-${murid.nama_mapel}-${idx}`}
+                      className="hover:bg-slate-50/50 transition-colors"
+                    >
+                      <td className="px-8 py-6 whitespace-nowrap">
+                        <div className="flex items-center gap-4">
+                          <div className="w-12 h-12 rounded-full bg-[#F4EFE6] flex items-center justify-center text-[#8A6D3B] font-black text-xl shrink-0">
+                            {murid.nama_murid?.charAt(0) || "?"}
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="font-bold text-slate-800 text-lg">
+                              {murid.nama_murid}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-500">
+                              {murid.jenjang
+                                ? `${murid.jenjang} Kelas ${murid.tingkat}`
+                                : "Jenjang belum diisi"}
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-8 py-6 whitespace-nowrap">
+                        <span className="text-[11px] font-black text-[#406749] uppercase tracking-wider bg-[#C9EBCB] px-3 py-1.5 rounded-lg">
+                          {murid.nama_mapel}
+                        </span>
+                      </td>
+                      <td className="px-8 py-6 whitespace-nowrap font-bold text-sm text-slate-700">
+                        {murid.sesi_selesai || 0} / {murid.total_sesi || 0} sesi selesai
+                      </td>
+                      <td className="px-8 py-6 whitespace-nowrap text-sm font-semibold text-slate-600">
+                        {murid.aktif_hingga ? formatTanggal(murid.aktif_hingga) : "-"}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
