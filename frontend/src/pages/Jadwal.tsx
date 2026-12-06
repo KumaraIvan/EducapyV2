@@ -103,15 +103,22 @@ export default function Jadwal() {
   };
 
   const [activeTab, setActiveTab] = useState("Semua");
+  const [sortAsc, setSortAsc] = useState(true);
   const tabs = ["Semua", "Akan Datang", "Selesai", "Dibatalkan"];
 
-  const filteredData = jadwal.filter((kelas) => {
-    if (activeTab === "Semua") return true;
-    if (activeTab === "Akan Datang") return kelas.status === "Mendatang";
-    if (activeTab === "Selesai") return kelas.status === "Selesai";
-    if (activeTab === "Dibatalkan") return kelas.status === "Batal";
-    return true;
-  });
+  const filteredData = jadwal
+    .filter((kelas) => {
+      if (activeTab === "Semua") return true;
+      if (activeTab === "Akan Datang") return kelas.status === "Mendatang";
+      if (activeTab === "Selesai") return kelas.status === "Selesai";
+      if (activeTab === "Dibatalkan") return kelas.status === "Batal";
+      return true;
+    })
+    .sort((a, b) => {
+      const jamA = a.jam_mulai_les || "";
+      const jamB = b.jam_mulai_les || "";
+      return sortAsc ? jamA.localeCompare(jamB) : jamB.localeCompare(jamA);
+    });
 
   const getTabCount = (namaTab: string) => {
     if (namaTab === "Semua") {
@@ -277,74 +284,83 @@ export default function Jadwal() {
               </button>
             ))}
           </div>
-          <button className="flex items-center gap-2 text-slate-500 hover:text-slate-800 font-medium text-md transition-colors">
+          <button
+            onClick={() => setSortAsc((prev) => !prev)}
+            className="flex items-center gap-2 text-slate-500 hover:text-slate-800 font-medium text-md transition-colors cursor-pointer"
+          >
             <ArrowUpDown className="w-4 h-4" />
-            Sort by: Time
+            Urutkan Jam ({sortAsc ? "Terawal" : "Terakhir"})
           </button>
         </div>
         {/* schedule list */}
         <div className="flex flex-1 flex-col items-center gap-3">
-          {filteredData.map((kelas, index) => {
-            const style = getStatusStyle(kelas);
-            return (
-              <div
-                key={index}
-                className="flex w-full items-center gap-4 rounded-xl shadow-md p-5"
-              >
-                <div className="flex flex-1 flex-col gap-1 p-4 border-r-4 border-slate-200">
-                  <span
-                    className={`text-3xl font-bold tracking-tight ${style.isCoret ? "text-slate-400 line-through decoration-4" : "text-slate-700"}`}
-                  >
-                    {kelas.jam_mulai_les?.substring(0, 5)}
-                  </span>
-                  <span className="text-[#9CA3AF]">
-                    {hitungDurasiMenit(
-                      kelas.jam_mulai_les,
-                      kelas.jam_selesai_les,
-                    )}
-                  </span>
-                  <div className="flex flex-col mt-1">
-                    <span className="text-slate-600 font-semibold capitalize">
-                      {kelas.hari_mengajar}
-                    </span>
-                    <span className="text-sm font-bold text-[#406749]">
-                      {getTanggalTerdekat(
-                        kelas.hari_mengajar,
-                        kelas.tanggal_mulai,
-                        kelas.tanggal_selesai,
-                        kelas.status,
-                      )}
-                    </span>
-                  </div>
-                  <span
-                    className={`flex items-center gap-2 rounded-xl ${style.bg} px-2 py-1.5 w-fit mt-2`}
-                  >
-                    <FaRegCircleDot color={style.dot} />
+          {filteredData.length === 0 ? (
+            <div className="w-full rounded-xl bg-white border border-slate-200 p-8 text-center text-slate-500 font-semibold">
+              Belum ada jadwal untuk kategori ini.
+            </div>
+          ) : (
+            filteredData.map((kelas, index) => {
+              const style = getStatusStyle(kelas);
+              return (
+                <div
+                  key={index}
+                  className="flex w-full items-center gap-4 rounded-xl shadow-md p-5"
+                >
+                  <div className="flex flex-1 flex-col gap-1 p-4 border-r-4 border-slate-200">
                     <span
-                      className={`${style.text} font-semibold text-sm whitespace-nowrap`}
-                    >
-                      {style.label}
-                    </span>
-                  </span>
-                </div>
-                <div className="w-full flex-2 gap-3 flex flex-col">
-                  <div className="flex items-center gap-3">
-                    <h3
                       className={`text-3xl font-bold tracking-tight ${style.isCoret ? "text-slate-400 line-through decoration-4" : "text-slate-700"}`}
                     >
-                      {kelas.nama_mapel}
-                    </h3>
-                    <span className="capitalize text-[#4B5563] rounded-lg bg-[#E5E7EB] p-2">
-                      {kelas.jenjang}-{kelas.tingkat}
+                      {kelas.jam_mulai_les?.substring(0, 5)}
+                    </span>
+                    <span className="text-[#9CA3AF]">
+                      {hitungDurasiMenit(
+                        kelas.jam_mulai_les,
+                        kelas.jam_selesai_les,
+                      )}
+                    </span>
+                    <div className="flex flex-col mt-1">
+                      <span className="text-slate-600 font-semibold capitalize">
+                        {kelas.hari_mengajar}
+                      </span>
+                      <span className="text-sm font-bold text-[#406749]">
+                        {getTanggalTerdekat(
+                          kelas.hari_mengajar,
+                          kelas.tanggal_mulai,
+                          kelas.tanggal_selesai,
+                          kelas.status,
+                        )}
+                      </span>
+                    </div>
+                    <span
+                      className={`flex items-center gap-2 rounded-xl ${style.bg} px-2 py-1.5 w-fit mt-2`}
+                    >
+                      <FaRegCircleDot color={style.dot} />
+                      <span
+                        className={`${style.text} font-semibold text-sm whitespace-nowrap`}
+                      >
+                        {style.label}
+                      </span>
                     </span>
                   </div>
-                  <p className="text-lg font-semibold capitalize">
-                    {kelas.nama_guru}
-                  </p>
+                  <div className="w-full flex-2 gap-3 flex flex-col">
+                    <div className="flex items-center gap-3">
+                      <h3
+                        className={`text-3xl font-bold tracking-tight ${style.isCoret ? "text-slate-400 line-through decoration-4" : "text-slate-700"}`}
+                      >
+                        {kelas.nama_mapel}
+                      </h3>
+                      <span className="capitalize text-[#4B5563] rounded-lg bg-[#E5E7EB] p-2">
+                        {kelas.jenjang}-{kelas.tingkat}
+                      </span>
+                    </div>
+                    <p className="text-lg font-semibold capitalize">
+                      {kelas.nama_guru}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </div>
     </>
