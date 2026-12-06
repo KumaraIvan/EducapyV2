@@ -98,4 +98,53 @@ router.get("/jadwalku", verifyToken, isMurid, async (req, res) => {
   }
 });
 
+// get method untuk mendapatkan jam dan mata pelajaran tiap jadwal kesediaan guru (kelas)
+router.get("/cari-guru", async (req, res) => {
+  // variabel untuk tanggal awal bersedia, akhir bersedia mengajar guru, dan filter mapel
+  const { start, end, mapel } = req.query;
+  // query mendapatkan id user guru, nama guru, list mata pelajaran yang diajar, rentang tanggal kesediaan guru
+  let query = `
+    SELECT
+      u.Id_user AS id,
+      u.nama,
+      GROUP_CONCAT(DISTINCT mp.nama SEPARATOR ', ') AS matapelajaran,
+      MIN(jk.tanggal_awal_bersedia) AS tanggal_mulai_bersedia,
+      MAX(jk.tanggal_akhir_bersedia) AS tanggal_selesai_bersedia
+    FROM user u
+    JOIN guru g ON u.Id_user = g.Id_guru
+    LEFT JOIN keahlian k ON g.Id_guru = k.Id_guru
+    LEFT JOIN mata_pelajaran mp ON k.Id_mapel = mp.Id_mapel
+    LEFT JOIN jadwal_kesediaan jk ON jk.id_guru = g.Id_guru
+    WHERE u.role = 'guru' AND g.status_verifikasi = 'Terverifikasi'
+  `;
+  // array untuk menyimpan parameter
+  const params = [];
+  // jika tanggal awal dan akhir kontrak guru ada
+  if (start && end) {
+    // tambahkan query where untuk mengambil jadwal kesediaan sesuai rentang kontrak guru
+    query += ` AND jk.tanggal_awal_bersedia <= ? AND jk.tanggal_akhir_bersedia >= ?`;
+    // push ke array params
+    params.push(end, start);
+  }
+  // jika filter mata pelajaran ada
+  if (mapel) {
+    query += ` AND EXISTS (
+      SELECT 1 FROM keahlian k2
+      JOIN mata_pelajaran mp2 ON k2.Id_mapel = mp2.Id_mapel
+      WHERE k2.Id_guru = g.Id_guru AND mp2.nama LIKE ?
+    )`;
+    params.push(`%${mapel}%`);
+  }
+  // group berdasarkan id user dan nama
+  query += ` GROUP BY u.Id_user, u.nama`;
+  // try catch untuk eksekusi query
+  try {
+    const [results] = await db.query(query, params);
+    res.status(200).json(results);
+  } catch (err) {
+    console.error("Gagal mengambil data guru:", err.message);
+    return res.status(500).json({ error: "Gagal mengambil data dari server" });
+  }
+});
+
 module.exports = router;
