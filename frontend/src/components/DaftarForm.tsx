@@ -4,6 +4,10 @@ import { Star, X, ArrowRight } from "lucide-react";
 interface FormDaftarProps {
   guru: any;
   onClose: () => void;
+  onCariPengganti?: (
+    dataUtama: any,
+    sisaRentang: { mulai: string; selesai: string },
+  ) => void;
 }
 
 export default function DaftarForm({ guru, onClose }: FormDaftarProps) {
@@ -14,7 +18,20 @@ export default function DaftarForm({ guru, onClose }: FormDaftarProps) {
   const [hariTerpilih, setHaridipilih] = useState("");
   const [slotTerpilih, setSlotTerpilih] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-
+  // state apakah guru tersedia pada rentang waktu yang diinginkan murid
+  const [intersection, setIntersection] = useState<
+    "idle" | "full" | "partial" | "none"
+  >("idle");
+  // state tanggal efektif guru bisa mengajar berdasarkan rentang yang diberi murid
+  const [tanggalEfektif, setTanggalEfektif] = useState({
+    mulai: "",
+    selesai: "",
+  });
+  // State untuk sisa tanggal yang tidak beririsan dengan kesediaan guru utama
+  const [sisaKontrak, setSisaKontrak] = useState({ mulai: "", selesai: "" });
+  const [listGuruPengganti, setGuruPengganti] = useState<any[]>([]);
+  const [penggantiTerpilih, setPenggantiTerpilih] = useState<any>(null);
+  const [sudahCariPengganti, setSudahCariPengganti] = useState(false);
   // state jadwal kesediaan guru
   const [jadwal, setJadwal] = useState<any[]>([]);
   // state jadwal peserta mendaftar
@@ -50,6 +67,118 @@ export default function DaftarForm({ guru, onClose }: FormDaftarProps) {
       fetchJadwal();
     }
   }, [guru.id]);
+
+  // periksa apakah jadwal guru sesuai dengan rentang jadwal yang dipilih murid
+  useEffect(() => {
+    if (!guru) return;
+
+    if (
+      !tanggalMulai ||
+      !tanggalSelesai ||
+      !guru.tanggal_mulai_bersedia ||
+      !guru.tanggal_selesai_bersedia
+    ) {
+      setIntersection("idle");
+      return;
+    }
+
+    const toDateOnly = (dateString: string) => {
+      const d = new Date(dateString);
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    };
+    // tanggal yang dipilih murid
+    const S2 = toDateOnly(tanggalMulai);
+    const E2 = toDateOnly(tanggalSelesai);
+    const sortedJadwal = [...jadwal].sort(
+      (a, b) =>
+        new Date(a.tanggal_awal_bersedia).getTime() -
+        new Date(b.tanggal_awal_bersedia).getTime(),
+    );
+    // periksa jika jadwal yang dipilih murid beririsan dengan 2 jadwal kesediaan berbeda
+    let celah = false;
+    if (jadwal && jadwal.length > 1) {
+      for (let i = 0; i < sortedJadwal.length - 1; i++) {
+        const endRow1 = toDateOnly(sortedJadwal[i].tanggal_akhir_bersedia);
+        const startRow2 = toDateOnly(sortedJadwal[i + 1].tanggal_awal_bersedia);
+
+        // Jika ada jeda lebih dari 1 hari, dianggap celah
+        if (startRow2 > endRow1 + 24 * 60 * 60 * 1000) {
+          // Cek apakah rentang murid beririsan dengan jeda jadwal kosong
+          if (endRow1 < E2 && startRow2 > S2) {
+            celah = true;
+            break;
+          }
+        }
+      }
+    }
+    // jika beririsan dengan 2 jadwal berbeda dari jadwal kesediaan guru yang sama maka tidak bisa book
+    if (celah) {
+      setIntersection("none");
+      return;
+    }
+    // tanggal yang dipilih guru
+    const S1 = toDateOnly(guru.tanggal_mulai_bersedia);
+    const E1 = toDateOnly(guru.tanggal_selesai_bersedia);
+    // jika tidak beririsan
+    if (E2 < S1 || S2 > E1) {
+      setIntersection("none");
+    } else if (S2 >= S1 && E2 <= E1) {
+      setIntersection("full");
+    } else {
+      setIntersection("partial");
+      const formatLocal = (time: number) => {
+        const d = new Date(time);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      };
+      setTanggalEfektif({
+        mulai: formatLocal(Math.max(S1, S2)),
+        selesai: formatLocal(Math.min(E1, E2)),
+      });
+      // jika murid memilih tanggal awal lebih dulu dari tanggal awal kesediaan guru
+      if (S2 < S1) {
+        setSisaKontrak({
+          mulai: formatLocal(S2),
+          selesai: formatLocal(S1 - 86400000), // H-1 sebelum guru utama mulai
+        });
+      }
+      // Jika murid memilih tanggal lebih dari kesediaan guru
+      else if (E2 > E1) {
+        setSisaKontrak({
+          mulai: formatLocal(E1 + 86400000), // H+1 setelah guru utama selesai
+          selesai: formatLocal(E2),
+        });
+      }
+    }
+  }, [tanggalMulai, tanggalSelesai, guru, jadwal]);
+
+  // fetch data guru pengganti
+  const fetchGuruPengganti = async () => {
+    if (!mapelTerpilih || !hariTerpilih || slotTerpilih.length === 0) {
+      alert(
+        "Silakan pilih mata pelajaran, hari dan jam kelas terlebih dahulu sebelum mencari pengganti!",
+      );
+      return;
+    }
+    const sortedSlot = [...slotTerpilih].sort((a, b) =>
+      a.jamMulaiSpesifik.localeCompare(b.jamMulaiSpesifik),
+    );
+    const jamM = sortedSlot[0].jamMulaiSpesifik;
+    const jamS = sortedSlot[sortedSlot.length - 1].jamAkhirSpesifik;
+    const url = `http://localhost:3000/api/murid/cari-pengganti?mapel=${encodeURIComponent(mapelTerpilih)}&hari=${hariTerpilih}&jamMulai=${jamM}&jamSelesai=${jamS}&mulai=${sisaKontrak.mulai}&selesai=${sisaKontrak.selesai}`;
+    const response = await fetch(url);
+    const data = await response.json();
+    const uniqueTeachers = (Array.isArray(data) ? data : []).filter(
+      (item: any, index: number, self: any[]) =>
+        item.id !== guru.id &&
+        index === self.findIndex((t) => t.id === item.id),
+    );
+
+    setGuruPengganti(uniqueTeachers);
+    setSudahCariPengganti(true);
+  };
 
   const hariTersedia = [
     ...new Set(jadwal.map((item) => item.hari_mengajar.toUpperCase())),
@@ -118,7 +247,6 @@ export default function DaftarForm({ guru, onClose }: FormDaftarProps) {
       alert("Tanggal mulai tidak boleh lebih dari tanggal selesai!");
       return;
     }
-
     const sortedSlot = [...slotTerpilih].sort((a, b) =>
       a.jamMulaiSpesifik.localeCompare(b.jamMulaiSpesifik),
     );
@@ -154,8 +282,12 @@ export default function DaftarForm({ guru, onClose }: FormDaftarProps) {
         body: JSON.stringify({
           jadwal_list: mergedSlots,
           nama_mapel: mapelTerpilih,
-          tanggal_mulai: tanggalMulai,
-          tanggal_selesai: tanggalSelesai,
+          tanggal_mulai:
+            intersection === "partial" ? tanggalEfektif.mulai : tanggalMulai,
+          tanggal_selesai:
+            intersection === "partial"
+              ? tanggalEfektif.selesai
+              : tanggalSelesai,
         }),
       });
 
@@ -164,7 +296,36 @@ export default function DaftarForm({ guru, onClose }: FormDaftarProps) {
       if (!response.ok) {
         throw new Error(result.message || "Gagal melakukan booking");
       }
+      if (intersection === "partial" && penggantiTerpilih) {
+        if (!penggantiTerpilih.id_jadwal) {
+          throw new Error(
+            "Sistem Backend belum mengirimkan id_jadwal untuk guru pengganti ini.",
+          );
+        }
 
+        const jadwalListPengganti = mergedSlots.map((slot) => ({
+          ...slot,
+          id_jadwal: penggantiTerpilih.id_jadwal,
+        }));
+        const resPengganti = await fetch(
+          "http://localhost:3000/api/murid/booking",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              jadwal_list: jadwalListPengganti,
+              nama_mapel: mapelTerpilih,
+              tanggal_mulai: sisaKontrak.mulai,
+              tanggal_selesai: sisaKontrak.selesai,
+            }),
+          },
+        );
+        if (!resPengganti.ok)
+          throw new Error("Gagal mendaftarkan Guru Pengganti");
+      }
       alert("Berhasil menyimpan ke daftar booking!");
       onClose(); // Tutup form popup
     } catch (error: any) {
@@ -267,74 +428,161 @@ export default function DaftarForm({ guru, onClose }: FormDaftarProps) {
                 </div>
               </div>
             </div>
-
-            {/* Step 3: Hari Belajar */}
-            <div className="flex flex-col gap-3">
-              <label className="text-slate-600 font-bold">
-                Step 3: Pilih Hari Rutin Belajar
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {hariTersedia.map((hari) => (
-                  <button
-                    key={hari}
-                    onClick={() => {
-                      setHaridipilih(hari);
-                    }}
-                    className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${
-                      hari === hariTerpilih
-                        ? "bg-[#406749] border-[#406749] text-white"
-                        : "bg-white border-slate-200 text-slate-600 hover:border-[#406749]"
-                    }`}
-                  >
-                    {hari}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Step 4: Jam Les */}
-            <div className="flex flex-col gap-3">
-              <label className="text-slate-600 font-bold">
-                Step 4: Pilih Waktu Belajar
-                {hariTerpilih && (
-                  <span className="text-[#406749]"> ({hariTerpilih})</span>
-                )}
-              </label>
-              {!hariTerpilih ? (
-                <p className="text-sm text-slate-400 italic">
-                  Silakan pilih hari terlebih dahulu.
+            {intersection === "none" && (
+              <div className="p-4 bg-red-50 border border-red-200 rounded-xl animate-in fade-in">
+                <p className="text-red-600 text-sm font-bold text-center">
+                  Guru tidak tersedia pada tanggal {tanggalMulai} sampai{" "}
+                  {tanggalSelesai}.
                 </p>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {jamTersedia.map((jam, index) => {
-                    const isSelected = slotTerpilih.some(
-                      (s) => s.label === jam.label,
-                    );
-
-                    return (
+              </div>
+            )}
+            {intersection === "partial" && (
+              <div className="flex flex-col gap-3 p-4 bg-yellow-50 border border-yellow-200 rounded-xl animate-in fade-in">
+                <p className="text-yellow-800 text-sm font-bold text-center">
+                  Guru hanya tersedia sebagian pada rentang waktu ini.
+                  <br />
+                  <span className="text-yellow-600 font-medium">
+                    Efektif: {tanggalEfektif.mulai} s/d {tanggalEfektif.selesai}
+                  </span>
+                </p>
+                <div className="flex gap-2 w-full mt-1">
+                  <button
+                    onClick={onClose}
+                    className="flex-1 py-2 text-sm font-bold bg-white text-yellow-700 border border-yellow-300 rounded-lg hover:bg-yellow-100 transition-colors"
+                  >
+                    Pilih Guru Lain
+                  </button>
+                  <button
+                    onClick={() => {
+                      fetchGuruPengganti();
+                    }}
+                    className="flex-1 py-2 text-sm font-bold bg-[#D4A373] text-white rounded-lg hover:bg-[#b0855b] transition-colors"
+                  >
+                    Tambah Pengganti
+                  </button>
+                </div>
+              </div>
+            )}
+            {sudahCariPengganti && listGuruPengganti.length === 0 && (
+              <p className="text-sm text-slate-500 text-center">
+                Belum ada guru pengganti yang cocok untuk jadwal sisa ini.
+              </p>
+            )}
+            {listGuruPengganti.length > 0 && (
+              <div className="mt-4 border-t pt-4">
+                <p className="font-bold text-slate-700 mb-3">
+                  Pilih Guru Pengganti:
+                </p>
+                <div className="space-y-3">
+                  {listGuruPengganti.map((pengganti) => (
+                    <div
+                      key={pengganti.id}
+                      className={`flex items-center justify-between p-3 border rounded-xl transition-all ${
+                        penggantiTerpilih?.id === pengganti.id
+                          ? "border-[#406749] bg-[#C9EBCB]/30"
+                          : "border-slate-200 hover:border-[#406749]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-slate-200 flex items-center justify-center font-bold text-slate-500">
+                          {pengganti.nama.charAt(0)}
+                        </div>
+                        <span className="font-bold">{pengganti.nama}</span>
+                      </div>
                       <button
-                        key={index}
-                        onClick={() => toggleSlotJam(jam)}
-                        className={`py-2 px-1 rounded-xl text-sm font-bold border transition-colors ${
-                          isSelected
+                        onClick={() => {
+                          if (penggantiTerpilih?.id === pengganti.id) {
+                            setPenggantiTerpilih(null);
+                          } else {
+                            setPenggantiTerpilih(pengganti);
+                          }
+                        }}
+                        className={`text-sm font-bold px-4 py-1.5 rounded-lg ${
+                          penggantiTerpilih?.id === pengganti.id
+                            ? "bg-[#406749] text-white"
+                            : "text-[#406749] bg-[#C9EBCB]/50"
+                        }`}
+                      >
+                        {penggantiTerpilih?.id === pengganti.id
+                          ? "Terpilih"
+                          : "Pilih"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {/* Step 3: Hari Belajar */}
+            {intersection !== "none" && (
+              <>
+                <div className="flex flex-col gap-3">
+                  <label className="text-slate-600 font-bold">
+                    Step 3: Pilih Hari Rutin Belajar
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {hariTersedia.map((hari) => (
+                      <button
+                        key={hari}
+                        onClick={() => {
+                          setHaridipilih(hari);
+                        }}
+                        className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${
+                          hari === hariTerpilih
                             ? "bg-[#406749] border-[#406749] text-white"
                             : "bg-white border-slate-200 text-slate-600 hover:border-[#406749]"
                         }`}
                       >
-                        {jam.label}
+                        {hari}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
-              )}
-            </div>
+
+                {/* Step 4: Jam Les */}
+                <div className="flex flex-col gap-3">
+                  <label className="text-slate-600 font-bold">
+                    Step 4: Pilih Waktu Belajar
+                    {hariTerpilih && (
+                      <span className="text-[#406749]"> ({hariTerpilih})</span>
+                    )}
+                  </label>
+                  {!hariTerpilih ? (
+                    <p className="text-sm text-slate-400 italic">
+                      Silakan pilih hari terlebih dahulu.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {jamTersedia.map((jam, index) => {
+                        const isSelected = slotTerpilih.some(
+                          (s) => s.label === jam.label,
+                        );
+
+                        return (
+                          <button
+                            key={index}
+                            onClick={() => toggleSlotJam(jam)}
+                            className={`py-2 px-1 rounded-xl text-sm font-bold border transition-colors ${
+                              isSelected
+                                ? "bg-[#406749] border-[#406749] text-white"
+                                : "bg-white border-slate-200 text-slate-600 hover:border-[#406749]"
+                            }`}
+                          >
+                            {jam.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
 
           {/* FOOTER ACTION */}
           <div className="border-t border-dashed border-slate-300 pt-6 mt-2 flex flex-col gap-4 bg-white">
             <button
               onClick={handleSubmitBooking}
-              disabled={isLoading}
+              disabled={isLoading || intersection === "none"}
               className="w-full bg-[#406749] hover:bg-[#32523b] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-lg py-4 rounded-xl flex items-center justify-center gap-2 transition-colors"
             >
               {isLoading ? "Memproses..." : "Simpan ke Daftar Booking"}

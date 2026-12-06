@@ -262,4 +262,55 @@ router.post("/booking", verifyToken, isMurid, async (req, res) => {
   }
 });
 
+// get method untuk mencari guru pengganti ketika tanggal yang dipilih murid melebihi kesediaan guru utama
+router.get("/cari-pengganti", async (req, res) => {
+  // ambil data mapel, hari, jam mulai, jam selesai, serta tanggal kontrak les
+  const { mapel, hari, jamMulai, jamSelesai, mulai, selesai } = req.query;
+
+  if (!mapel || !hari || !jamMulai || !jamSelesai || !mulai || !selesai) {
+    return res.status(400).json({ error: "Parameter pencarian pengganti belum lengkap" });
+  }
+
+  const query = `
+    SELECT
+      u.Id_user AS id,
+      u.nama,
+      j.id_jadwal,
+      j.hari_mengajar,
+      j.jam_mulai,
+      j.jam_selesai
+    FROM user u
+    JOIN guru g ON u.Id_user = g.Id_guru
+    JOIN keahlian k ON g.Id_guru = k.Id_guru
+    JOIN mata_pelajaran mp ON k.Id_mapel = mp.Id_mapel
+    JOIN jadwal_kesediaan jk ON jk.id_guru = g.Id_guru
+    JOIN jadwal j ON j.id_kesediaan = jk.id_kesediaan
+    WHERE mp.nama = ?
+      AND g.status_verifikasi = 'Terverifikasi'
+      AND j.hari_mengajar = ?
+      AND j.jam_mulai <= ?
+      AND j.jam_selesai >= ?
+      AND jk.tanggal_awal_bersedia <= ?
+      AND jk.tanggal_akhir_bersedia >= ?
+    GROUP BY u.Id_user, u.nama, j.id_jadwal, j.hari_mengajar, j.jam_mulai, j.jam_selesai
+  `;
+  try {
+    // simpan data yang diisi murid ke array
+    const [results] = await db.query(query, [
+      mapel,
+      hari,
+      jamMulai,
+      jamSelesai,
+      mulai,
+      selesai,
+    ]);
+    res.status(200).json(results);
+  } catch (error) {
+    console.error("Gagal mengambil guru pengganti kelas:", error);
+    return res
+      .status(500)
+      .json({ error: "Gagal mengambil data guru pengganti" });
+  }
+});
+
 module.exports = router;
